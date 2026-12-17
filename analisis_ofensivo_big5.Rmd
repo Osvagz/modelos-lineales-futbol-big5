@@ -1,0 +1,1606 @@
+---
+title: ""
+author: ""
+date: ""
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: false
+    number_sections: true
+    fig_height: 4.5
+    fig_width: 7.5
+fontsize: 12pt
+geometry: "margin=2.5cm"
+params:
+  datos: NA
+  p1_sum: NA
+  p2_fit: NA
+  p2_metricas: NA
+  p3_modelo: NA
+  p4_datos_inf: NA
+  p5_mods: NA
+  p5_metricas: NA
+  p6_modelo: NA
+  p7_datos_inf: NA
+  p8_best: NA
+header-includes:
+  - \usepackage{setspace}
+  - \onehalfspacing
+  - \usepackage{graphicx}
+  - \usepackage{titling}
+  - |
+    \newcommand{\customtitlepage}{
+      \begin{titlepage}
+      \centering
+      \vspace*{0.5cm}
+      
+      % LOGO (Asegúrate que la imagen esté en la carpeta)
+      {\includegraphics[width=0.2\textwidth]{assets/Escudo_IESpng.png}\par}
+      
+      \vspace{1.5cm}
+      
+      % UNIVERSIDAD
+      {\scshape\Large \textbf{Universidad Católica del Maule}\par}
+      
+      \vspace{1cm}
+      
+      % TÍTULO DEL INFORME
+      {\huge\bfseries "Predicción del Rendimiento Ofensivo (G+A) de atacantes en las 5 grandes ligas del fútbol europeo en la temporada 2023-2024" \par}
+      
+      \vspace{1.5cm}
+      
+      % INFORMACIÓN DEL CURSO
+      {\Large Modelos Lineales - IES-323 \par}
+      \vspace{0.5cm}
+      {\Large Profesor: José Zúñiga \par}
+      
+      \vfill 
+      
+      % ALUMNO Y FECHA
+      {\Large\itshape Autor: Osvaldo González \par}
+      \vspace{0.5cm}
+      {\Large Noviembre 2025 \par}
+      \end{titlepage}
+    }
+  - \AtBeginDocument{\customtitlepage}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+\newpage
+
+\tableofcontents
+
+\newpage
+
+# Teoría
+
+## Supuestos del Modelo de Regresión Robusta (RLM)
+
+A diferencia del modelo de Mínimos Cuadrados Ordinarios (OLS), la Regresión Robusta (basada en estimadores-M de Huber) relaja los supuestos de normalidad y homocedasticidad estricta. Sin embargo, para garantizar la consistencia de los estimadores, el modelo debe satisfacer condiciones estructurales específicas.
+
+### A. Linealidad de la especificación
+Se asume que la relación estructural entre la variable respuesta y los predictores es lineal en los parámetros ($E[Y|X] = X\beta$). Si la forma funcional es incorrecta (por ejemplo, omisión de términos cuadráticos), los estimadores robustos convergerán a valores sesgados.
+
+* **Validación:** Se utiliza el análisis gráfico de residuos vs. predichos y pruebas de Wald sobre términos polinómicos añadidos (Test de RESET adaptado).
+* **Cita:** Ramsey, J. B. (1969). *Tests for Specification Errors in Classical Linear Least Squares Regression Analysis*.
+
+### B. Independencia de los errores
+Los errores ($e_i$) deben ser estocásticamente independientes. La presencia de autocorrelación sesga la estimación de la escala robusta y los intervalos de confianza.
+
+* **Test:** Durbin-Watson.
+* **Hipótesis:** $H_0: \rho = 0$ (Ausencia de autocorrelación de primer orden).
+* **Cita:** Durbin, J., & Watson, G. S. (1950). *Testing for serial correlation in least squares regression*
+
+### C. Ausencia de Multicolinealidad Perfecta
+
+Aunque el modelo robusto tolera mejor los outliers, la dependencia lineal severa entre predictores sigue inflando la varianza de los coeficientes.
+
+* **Medida:** Factor de Inflación de Varianza (VIF). Dado el contexto robusto, se calcula utilizando la **Matriz de Correlación de Spearman** (basada en rangos) para evitar que los outliers distorsionen la detección de colinealidad.
+* **Cita:** Spearman, C. (1904). *The proof and measurement of association between two things*. / Montgomery, D. C., et al. (2012).
+
+### D. Simetría de la distribución de errores
+El estimador-M de Huber asume que, aunque la distribución de los residuos puede ser leptocúrtica (colas pesadas), debe ser simétrica alrededor del cero para que el estimador del intercepto sea insesgado y consistente.
+
+* **Medida:** Coeficiente de Asimetría (*Skewness*).
+* **Cita:** Huber, P. J. (1981). *Robust Statistics*. Wiley Series in Probability and Statistics.
+
+
+
+## Detección de Outliers (Valores Atípicos)
+
+Un *outlier* es una observación que se desvía significativamente del patrón probabilístico del resto de los datos.
+
+### A. Outliers Univariados (Regla de Tukey)
+
+Identifica valores extremos en la distribución de una sola variable.
+
+* **Método:** **Regla del Rango Intercuartil de Tukey**.
+
+* **Criterio:** Se considera atípico si el valor $x_i$ cumple:
+    $$x_i < Q_1 - 1.5 \cdot IQR \quad \text{ó} \quad x_i > Q_3 + 1.5 \cdot IQR$$
+    
+* **Cita:** Tukey, J. W. (1977). *Exploratory Data Analysis*. Addison-Wesley.
+
+### B. Outliers Bivariados (Residuos Estudentizados Pareados)
+
+Identifica observaciones que rompen la estructura de dependencia lineal entre dos variables ($X$ e $Y$), aun si sus valores marginales no son extremos.
+
+* **Método:** **Análisis de Residuos Estudentizados en Regresión Simple**.
+
+* **Criterio:** Se ajusta un modelo lineal simple $Y \sim X$ y se calcula el residuo estudentizado ($r_i^*$). Si $|r_i^*| > 3$, la observación se considera un outlier
+bivariado.
+
+* **Cita:** Montgomery, D. C., Peck, E. A., & Vining, G. (2012). *Introduction to Linear Regression Analysis*.
+
+### C. Outliers Multivariados (Distancia de Mahalanobis)
+
+Mide la distancia de un punto al centroide de la distribución multidimensional, ajustando por la estructura de covarianza entre variables.
+
+* **Método:** **Distancia de Mahalanobis Cuadrada ($D^2$)**.
+
+* **Criterio:** $D^2_i > \chi^2_{p, 1-\alpha}$. Las observaciones que superan el valor crítico de la distribución Chi-cuadrado se consideran atípicas en el espacio multivariado.
+
+* **Cita:** De Maesschalck, R., et al. (2000). *The Mahalanobis distance*. Chemometrics and Intelligent Laboratory Systems.
+
+
+## Criterios de Selección de Modelos
+
+Para comparar el desempeño predictivo y la bondad de ajuste entre modelos clásicos, penalizados y robustos.
+
+* **AIC (Akaike Information Criterion):** Busca el equilibrio entre precisión y parsimonia. **Cita: Akaike, 1974**.
+
+* **BIC (Bayesian Information Criterion):** Penaliza la complejidad ($p$) más fuertemente que el AIC. **Cita: Schwarz, 1978**.
+
+* **PRESS:** Suma de cuadrados de los errores de predicción en validación cruzada (Leave-One-Out). **Cita: Weisberg, 2005**.
+
+* **Pseudo $R^2$ Ponderado:** Para el modelo robusto, se utiliza una aproximación basada en la varianza explicada ponderada por los pesos de Huber ($w_i$):
+    $$R^2_{w} = \frac{\sum w_i (\hat{y}_i - \bar{y}_w)^2}{\sum w_i (y_i - \bar{y}_w)^2}$$
+    * **Cita:** Willett, J. B., & Singer, J. D. (1988). *Another cautionary note about R-squared*.
+
+
+## Modelo de Regresión Robusta (Estimación-M de Huber)
+
+Cuando los supuestos de normalidad se violan debido a la presencia de valores atípicos (*outliers*) o colas pesadas, el estimador de Mínimos Cuadrados Ordinarios (OLS) pierde eficiencia y puede resultar sesgado. La Regresión Robusta mediante **Estimadores-M** busca mitigar este problema reemplazando la minimización de la suma de errores al cuadrado por una función de pérdida $\rho$ menos sensible a valores extremos.
+
+### Función Objetivo
+
+El estimador robusto $\hat{\beta}_M$ se obtiene minimizando:
+$$\sum_{i=1}^{n} \rho(e_i) = \sum_{i=1}^{n} \rho(y_i - x_i^T \beta)$$
+
+Donde $\rho(\cdot)$ es una función simétrica con un mínimo único en cero. Para resolver esto, se utiliza el método de Mínimos Cuadrados Iterativamente Ponderados (IRLS).
+
+
+## Observaciones Influyentes en Modelos Robustos
+
+En la regresión robusta, las métricas tradicionales basadas en OLS (como Distancia de Cook clásica) no son apropiadas. Se utilizan métricas que evalúan el comportamiento del algoritmo de ponderación.
+
+### A. Pesos de Huber 
+
+El algoritmo IRLS (Mínimos Cuadrados Iterativamente Ponderados) asigna un peso $w_i$ a cada observación para minimizar el impacto de los residuos grandes.
+
+El peso $w_i$ depende del residuo estandarizado $u_i = \frac{e_i}{\hat{\sigma}}$. Para la función de Huber, se define como:
+
+$$
+w_i = 
+\begin{cases} 
+1 & \text{si } |u_i| \le k \\
+\frac{k}{|u_i|} & \text{si } |u_i| > k 
+\end{cases}
+$$
+
+Donde $k$ es la constante de sintonización (usualmente 1.345). Esto significa que si el error es pequeño, el dato pesa 1 (como en OLS). Si el error es grande, el peso disminuye inversamente proporcional a la magnitud del error.
+
+* **Interpretación:**
+    * $w_i \approx 1$: Observación consistente con el modelo (Dato "normal").
+    * $w_i \to 0$: Observación identificada como outlier y "penalizada" por el modelo para que no sesgue la recta.
+    
+* **Cita:** Huber, P. J. (1981). *Robust Statistics*. Wiley.
+
+### B. Leverage Robusto (Robust Hat Values)
+
+Identifica observaciones con valores extremos en el espacio de los predictores ($X$), utilizando estimadores de covarianza robusta.
+
+* **Cita:** Rousseeuw, P. J., & Van Driessen, K. (1999). *A fast algorithm for the minimum covariance determinant estimator*. Technometrics.
+
+### C. Distancia de Cook Robusta 
+
+Una adaptación de la métrica clásica que utiliza los residuos robustos estandarizados y el leverage robusto para identificar observaciones que combinan atipicidad en $X$ y error en $Y$.
+
+* **Cita:** Atkinson, A. C. (1985). *Plots, Transformations and Regression*. Oxford University Press.
+
+## Modelos Penalizados 
+
+Los métodos de regularización se utilizan para mejorar la predicción y manejar la multicolinealidad restringiendo (penalizando) la magnitud de los coeficientes. Estos métodos introducen un sesgo deliberado para reducir significativamente la varianza del modelo (Trade-off Sesgo-Varianza).
+
+### Regresión Ridge (Penalización $L_2$)
+
+La regresión Ridge agrega un término de penalización equivalente a la suma de los cuadrados de los coeficientes.
+
+$$\hat{\beta}_{Ridge} = \text{argmin} \left( \sum_{i=1}^{n} (y_i - \beta_0 - \sum_{j=1}^{p} \beta_j x_{ij})^2 + \lambda \sum_{j=1}^{p} \beta_j^2 \right)$$
+
+* **Efecto:** Contrae los coeficientes hacia cero, pero nunca los hace exactamente cero. Es ideal para manejar multicolinealidad severa, ya que distribuye el peso entre variables correlacionadas.
+
+* **Cita:** Hoerl, A. E., & Kennard, R. W. (1970). *Ridge Regression: Biased Estimation for Nonorthogonal Problems*. Technometrics, 12(1), 55-67.
+
+### Regresión LASSO (Penalización $L_1$)
+
+LASSO (*Least Absolute Shrinkage and Selection Operator*) penaliza la suma de los valores absolutos de los coeficientes.
+
+$$\hat{\beta}_{LASSO} = \text{argmin} \left( \sum_{i=1}^{n} (y_i - \beta_0 - \sum_{j=1}^{p} \beta_j x_{ij})^2 + \lambda \sum_{j=1}^{p} |\beta_j| \right)$$
+
+* **Efecto:** Tiene la propiedad geométrica de forzar a que algunos coeficientes sean **exactamente cero** cuando $\lambda$ es suficientemente grande. Por lo tanto, funciona simultáneamente como método de estimación y de **selección de variables**.
+
+* **Cita:** Tibshirani, R. (1996). *Regression Shrinkage and Selection via the Lasso*. Journal of the Royal Statistical Society: Series B, 58(1), 267-288.
+
+\newpage
+
+# Formulación del problema y descripción de la base de datos
+
+Este análisis se realiza sobre un conjunto de datos que contiene estadísticas de rendimiento de jugadores de fútbol en las principales ligas de fútbol europeo (temporada 2023-2024), extraídas de kaggle, y scrapeada por los creadores de la base en <FBref.com>. Las ligas incluidas son: **Premier League**, **La Liga**, **Serie A**, **Bundesliga** y **Ligue 1**.
+
+Las variables del conjunto de datos incluyen diversas estadísticas de los jugadores, como los goles, asistencias, minutos jugados, y medidas más avanzadas como los goles esperados (xG), las asistencias esperadas (xAG), y las progresiones ofensivas del balón. El objetivo es analizar y predecir el **rendimiento ofensivo** de los jugadores, medido en **goles y asistencias por cada 90 minutos jugados** (`per_90_minutes_g_a`).
+
+## Diccionario de variables
+
+A continuación, se describe cada una de las variables que componen el conjunto de datos. Las descripciones están basadas en los datos del **conjunto de fútbol europeo 2023-2024**, y las traducciones se realizan para facilitar su comprensión en español.
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+library(knitr)
+library(kableExtra)
+
+# Creación del Data Frame con TODAS las variables
+tabla_vars <- data.frame(
+  Variable = c(
+    # Identificación y Demografía
+    "Rank", "Player", "Nation", "Position", "Squad", "Competition", 
+    "Age", "Year_Born",
+    
+    # Tiempo de Juego
+    "Playing Time_MP", "Playing Time_Starts", "Playing Time_Min", "Playing Time_90s",
+    
+    # Rendimiento (Conteos)
+    "Performance_Gls", "Performance_Ast", "Performance_G+A", "Performance_G-PK",
+    "Performance_PK", "Performance_PKatt", "Performance_CrdY", "Performance_CrdR",
+    
+    # Métricas Esperadas (Totales)
+    "Expected_xG", "Expected_npxG", "Expected_xAG", "Expected_npxG+xAG",
+    
+    # Progresión
+    "Progression_PrgC", "Progression_PrgP", "Progression_PrgR",
+    
+    # Métricas Per 90 (Tasas)
+    "Per 90 Minutes_Gls", "Per 90 Minutes_Ast", "Per 90 Minutes_G+A",
+    "Per 90 Minutes_G-PK", "Per 90 Minutes_G+A-PK",
+    "Per 90 Minutes_xG", "Per 90 Minutes_xAG", "Per 90 Minutes_xG+xAG",
+    "Per 90 Minutes_npxG", "Per 90 Minutes_npxG+xAG"
+  ),
+  
+  Tipo = c(
+    # Identificación
+    "Cualitativa Ordinal", "Cualitativa Nominal", "Cualitativa Nominal", "Cualitativa Nominal", "Cualitativa Nominal", "Cualitativa Nominal",
+    "Cuantitativa Discreta", "Cuantitativa Discreta",
+    
+    # Tiempo
+    "Cuantitativa Discreta", "Cuantitativa Discreta", "Cuantitativa Discreta", "Cuantitativa Continua",
+    
+    # Rendimiento
+    "Cuantitativa Discreta", "Cuantitativa Discreta", "Cuantitativa Discreta", "Cuantitativa Discreta",
+    "Cuantitativa Discreta", "Cuantitativa Discreta", "Cuantitativa Discreta", "Cuantitativa Discreta",
+    
+    # Esperadas
+    "Cuantitativa Continua", "Cuantitativa Continua", "Cuantitativa Continua", "Cuantitativa Continua",
+    
+    # Progresión
+    "Cuantitativa Discreta", "Cuantitativa Discreta", "Cuantitativa Discreta",
+    
+    # Per 90
+    "Cuantitativa Continua", "Cuantitativa Continua", "Cuantitativa Continua",
+    "Cuantitativa Continua", "Cuantitativa Continua",
+    "Cuantitativa Continua", "Cuantitativa Continua", "Cuantitativa Continua",
+    "Cuantitativa Continua", "Cuantitativa Continua"
+  ),
+  
+  Descripcion = c(
+    # Identificación
+    "Rango del jugador basado en métricas de rendimiento.", "Nombre del jugador.", "Nacionalidad del jugador.", "Posición en el campo.", "Club al que pertenece.", "Liga o competición.",
+    "Edad del jugador.", "Año de nacimiento.",
+    
+    # Tiempo
+    "Partidos jugados (Matches Played).", "Partidos iniciados como titular.", "Minutos totales jugados.", "Equivalente a partidos completos de 90 min.",
+    
+    # Rendimiento
+    "Goles anotados.", "Asistencias realizadas.", "Suma de goles y asistencias.", "Goles excluyendo penales.",
+    "Penales convertidos.", "Penales intentados.", "Tarjetas amarillas.", "Tarjetas rojas.",
+    
+    # Esperadas
+    "Goles Esperados (xG) totales.", "xG sin contar penales (npxG).", "Asistencias Esperadas (xAG).", "Suma de npxG y xAG.",
+    
+    # Progresión
+    "Conducciones progresivas.", "Pases progresivos realizados.", "Regates progresivos (o pases recibidos según fuente).",
+    
+    # Per 90
+    "Goles por 90 min.", "Asistencias por 90 min.", "Goles + Asistencias por 90 min.",
+    "Goles sin penales por 90 min.", "Goles + Asistencias sin penales por 90 min.",
+    "xG por 90 min.", "xAG por 90 min.", "xG + xAG por 90 min.",
+    "npxG por 90 min.", "npxG + xAG por 90 min."
+  )
+)
+
+
+
+kable(tabla_vars, booktabs = TRUE, longtable = TRUE, caption = "Descripción Completa de Variables") %>%
+  kable_styling(latex_options = c("striped", "hold_position", "repeat_header"), font_size = 9) %>%
+  column_spec(1, bold = TRUE, width = "4.5cm") %>%
+  column_spec(2, italic = TRUE, width = "3.5cm") %>%
+  column_spec(3, width = "8cm")
+```
+
+La variable principal que se busca predecir es **`per_90_minutes_g_a`** (goles más asistencias por cada 90 minutos jugados). Esta medida resume la **efectividad ofensiva** de un jugador en términos de contribuciones directas (goles y asistencias) y es un indicador clave del rendimiento individual.
+
+## Objetivo del análisis
+
+El objetivo de este análisis es identificar qué variables (o conjunto de variables) tienen mayor influencia en el rendimiento ofensivo de los jugadores (medido por goles y asistencias por 90 minutos). 
+
+## Variables a excluir
+
+1. **Performance_G+A**: Es una copia directa de `per_90_minutes_g_a` (goles + asistencias), por lo que no aporta información adicional.
+2. **Performance_G-PK**: Similar a los goles totales, pero sin los penales; no es útil ya que se está considerando el rendimiento total con y sin penalidades en `per_90_minutes_g_a`.
+3. **Performance_PK y Performance_PKatt**: Estas variables son específicas de los penales y, dado que `per_90_minutes_g_a` ya contiene tanto los goles como las asistencias por 90 minutos, no son necesarias para predecir la variable de interés.
+4. **Performance_CrdY y Performance_CrdR**: Aunque pueden ser indicativas del estilo de juego de un jugador, no parecen tener una relación directa significativa con goles o asistencias.
+5. **Year_Born**: La variable **age** ya captura el efecto de la edad de manera completa y no es necesario incluir `year_born` como predictor.
+6. **Squad y Player**: Aunque estas variables pueden ser útiles en otros análisis, no son relevantes para predecir la variable de rendimiento de goles y asistencias de manera general, ya que no afectan directamente la contribución ofensiva en términos de goles o asistencias por 90 minutos.
+7. **Rank**: Esta variable constituye un índice ordinal o identificador de fila derivado de la fuente de datos original. Por tanto no es necesaria para el análisis
+
+## Selección de jugadores
+
+Dado que el objetivo del análisis es **predecir el rendimiento ofensivo** (goles y asistencias por 90 minutos jugados), se selecciona únicamente a los jugadores **de posiciones ofensivas** (delanteros, extremos, etc.), ya que son los que tienen la mayor probabilidad de generar goles y asistencias. Incluir defensores o porteros no tiene sentido, ya que su contribución al rendimiento ofensivo es mínima en comparación con los atacantes. Esta selección permite enfocarse en los jugadores cuya **efectividad ofensiva** es directamente relevante para la predicción de `per_90_minutes_g_a`.
+
+
+
+
+
+```{r, warning=FALSE, comment=NA, message=FALSE, echo=FALSE}
+library(stringr)
+library(janitor)
+library(readr)
+library(ggplot2)
+library(patchwork)
+library(tidyr)
+library(purrr)
+library(tibble)
+library(forcats)
+library(MASS)   
+library(car)
+library(lmtest)
+library(moments)
+library(glmnet)
+library(dplyr) 
+library(broom)
+library(ggrepel) 
+
+datos <- read_delim("data/big_5_players_stats_2023_2024.csv", 
+    delim = ";", escape_double = FALSE, trim_ws = TRUE)
+
+vars_excluir_min <- c(
+  "rank", 
+  "performance_g_a", 
+  "performance_g_pk", 
+  "performance_pk", 
+  "performance_p_katt", 
+  "performance_crd_y", 
+  "performance_crd_r", 
+  "year_born", 
+  "squad", 
+  "player" 
+)
+
+datos_limpio <- datos %>%
+  janitor::clean_names() %>%
+  mutate(
+    position = str_squish(position),
+    position = str_replace_all(position, "\\s*,\\s*", ", "),
+    position_main = sub(",.*$", "", position),
+    competition = str_squish(competition)
+  ) %>%
+  filter(str_detect(position_main, "^FW")) %>%
+  # --- AQUÍ ESTÁ LA CORRECCIÓN CLAVE ---
+  # Usamos dplyr::select para evitar el conflicto con MASS
+  dplyr::select(-any_of(vars_excluir_min)) %>% 
+  # -------------------------------------
+  mutate(
+    position_main = factor(position_main),
+    competition   = factor(competition)
+  ) %>%
+  mutate(across(
+    where(is.character) & matches("^(age$|playing_time|performance|expected|progression|per_90_minutes)"),
+    ~ readr::parse_number(.)
+  ))
+
+# Revisión rápida
+dim(datos_limpio)
+glimpse(datos_limpio)
+
+```
+
+
+\newpage
+
+# Análisis exploratorio de datos (EDA) 
+
+## Univariado
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+# EDA — UNIVARIADO 
+
+
+
+# Helper para numéricas: histograma + boxplot apilados
+plot_univar_num <- function(df, var, titulo, xlab) {
+  p_hist <- ggplot(df, aes(x = {{ var }})) +
+    geom_histogram(bins = 30, fill = "#5DA5DA", color = "white", alpha = 0.95) +
+    labs(title = titulo, x = xlab, y = "Frecuencia") +
+    theme_minimal(base_size = 13)
+
+  p_box <- ggplot(df, aes(y = {{ var }})) +
+    geom_boxplot(fill = "#F28E2B", alpha = 0.95, outlier.alpha = 0.4) +
+    coord_flip() +
+    labs(x = NULL, y = NULL) +
+    theme_minimal(base_size = 13)
+
+  p_hist / p_box + plot_layout(heights = c(3, 1))
+}
+
+# 1) G+A por 90 (variable respuesta)
+g1 <- plot_univar_num(
+  datos_limpio, per_90_minutes_g_a,
+  "Distribución de G+A por 90", "Goles + asistencias por 90 min"
+)
+
+# 2) npxG por 90 (potencia anotadora sin penales)
+g2 <- plot_univar_num(
+  datos_limpio, per_90_minutes_npx_g,
+  "Distribución de npxG por 90", "npxG por 90 min"
+)
+
+# 3) Categórica: distribución por liga
+g3 <- datos_limpio %>%
+  count(competition, sort = TRUE) %>%
+  ggplot(aes(x = reorder(competition, n), y = n, fill = competition)) +
+  geom_col(width = 0.75, color = "white") +
+  coord_flip() +
+  labs(title = "Distribución de jugadores por liga",
+       x = "Liga", y = "Conteo") +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+
+# Mostrar
+g1; g2; g3
+
+
+```
+
+
+* El histograma de `per_90_minutes_g_a` revela una distribución fuertemente sesgada a la derecha.
+
+* Una gran proporción de los jugadores tiene una producción ofensiva cercana a cero o muy baja por cada 90 minutos. 
+
+*  Se observa una "cola" extendida hacia la derecha, indicando la existencia de un pequeño grupo de jugadores de alto rendimiento (atípicos) que superan significativamente la media poblacional.
+ 
+
+* La variable `per_90_minutes_npx_g` (Goles Esperados sin penales) muestra un comportamiento muy similar a la variable respuesta. Esto indica que la capacidad de *generar* ocasiones de calidad también está distribuida de manera desigual, concentrándose en unos pocos jugadores de élite.
+
+* El gráfico de barras muestra que la distribución de jugadores entre las 5 grandes ligas es relativamente balanceada, aunque con ligeras variaciones en el tamaño muestral ($n$) por liga. Esto asegura que ninguna competición dominará desproporcionadamente el entrenamiento del modelo por simple volumen de datos.
+
+## Bivariado
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+# EDA — BIVARIADO 
+
+
+
+# 1) Numérica–Numérica: Dispersión
+
+g1 <- ggplot(datos_limpio,
+             aes(x = per_90_minutes_npx_g,
+                 y = per_90_minutes_g_a,
+                 color = competition)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.8) +
+  labs(title = "G+A/90 vs npxG/90",
+       x = "npxG por 90",
+       y = "G+A por 90",
+       color = "Liga") +
+  theme_minimal(base_size = 13)
+g1
+
+# 2) Numérica–Categórica: Boxplot
+
+g2 <- datos_limpio %>%
+  mutate(competition = fct_reorder(competition, per_90_minutes_g_a, .fun = median, na.rm = TRUE)) %>%
+  ggplot(aes(x = competition, y = per_90_minutes_g_a, fill = competition)) +
+  geom_boxplot(outlier.alpha = 0.35) +
+  coord_flip() +
+  labs(title = "G+A/90 por liga",
+       x = "Liga",
+       y = "G+A por 90") +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+g2
+
+# 3) Categórica–Categórica: Barras cruzadas
+
+top_nat <- datos_limpio %>% count(nation, sort = TRUE) %>% slice_head(n = 10) %>% pull(nation)
+
+g3 <- datos_limpio %>%
+  mutate(nation_top = ifelse(nation %in% top_nat, nation, "Otros")) %>%
+  ggplot(aes(x = competition, fill = nation_top)) +
+  geom_bar(position = "fill", color = "white") +
+  labs(title = "Distribución de nacionalidades por liga (proporciones)",
+       x = "Liga", y = "Proporción", fill = "Nación") +
+  theme_minimal(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+g3
+
+
+```
+
+
+* El diagrama de dispersión evidencia una correlación lineal positiva fuerte entre los Goles Esperados (`npxG`) y la producción real (`G+A`). A medida que aumenta la calidad de las ocasiones generadas, aumenta la producción de goles.
+
+* Se observa un patrón de "embudo" (la dispersión aumenta con valores más altos de xG). Los jugadores que generan poco suelen marcar poco (varianza baja), mientras que entre los que generan mucho, algunos marcan muchísimo y otros menos de lo esperado (varianza alta).
+
+* Existen puntos que se alejan notablemente de la línea de tendencia, representando jugadores que rinden muy por encima o muy por debajo de lo que sus estadísticas subyacentes sugieren.
+
+* Los diagramas de caja comparativos sugieren que la mediana del rendimiento ofensivo es bastante similar entre las ligas. Sin embargo, se aprecian diferencias en la dispersión y en la cantidad de *outliers* superiores. Algunas ligas (como la Bundesliga o Premier League en ciertos tramos) parecen tener colas más largas, lo que podría sugerir "efecto liga". 
+
+
+## Multivariado
+
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+# EDA — MULTIVARIADO 
+
+if (exists("cor") && !is.function(cor)) rm(cor)
+
+
+# 1) Dispersión multivariada:
+
+
+ggplot(datos_limpio,
+       aes(x = per_90_minutes_npx_g,
+           y = per_90_minutes_g_a,
+           color = competition,
+           size  = playing_time_90s)) +
+  geom_point(alpha = 0.65) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.8, color = "black") +
+  scale_color_brewer(palette = "Set1") +
+  labs(title = "G+A/90 vs npxG/90 (color: liga, tamaño: 90s jugados)",
+       x = "npxG por 90",
+       y = "G+A por 90",
+       color = "Liga",
+       size  = "90s jugados") +
+  theme_minimal(base_size = 13)
+
+
+# 2) Correlación global (Spearman) de métricas ofensivas clave
+
+vars_focus <- intersect(
+  c("per_90_minutes_g_a",
+    "per_90_minutes_npx_g", "per_90_minutes_x_ag",
+    "expected_npx_g", "expected_x_ag",
+    "progression_prg_p", "progression_prg_r",
+    "playing_time_90s", "age"),
+  names(datos_limpio)
+)
+
+df_num <- datos_limpio[, vars_focus, drop = FALSE] |>
+  dplyr::mutate(dplyr::across(dplyr::everything(), as.numeric))
+
+cor_mat <- stats::cor(as.matrix(df_num),
+                      use = "pairwise.complete.obs",
+                      method = "spearman")
+
+cor_df <- cor_mat |>
+  as.data.frame() |>
+  tibble::rownames_to_column("var1") |>
+  tidyr::pivot_longer(-var1, names_to = "var2", values_to = "rho")
+
+ggplot(cor_df, aes(x = var1, y = var2, fill = rho)) +
+  geom_tile() +
+  coord_equal() +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0) +
+  labs(title = "Matriz de correlaciones (Spearman) — global",
+       x = NULL, y = NULL, fill = "p") +
+  theme_minimal(base_size = 12) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+
+# 3) Correlación segmentada por liga 
+
+cor_by_comp <- lapply(split(datos_limpio, datos_limpio$competition), function(d) {
+  if (nrow(d) < 5) return(NULL)  # guardia simple
+  M <- stats::cor(as.matrix(d[, vars_focus] |>
+                              dplyr::mutate(dplyr::across(dplyr::everything(), as.numeric))),
+                  use = "pairwise.complete.obs", method = "spearman")
+  tibble::as_tibble(M, rownames = "var1") |>
+    tidyr::pivot_longer(-var1, names_to = "var2", values_to = "rho") |>
+    dplyr::mutate(competition = unique(d$competition))
+}) |> dplyr::bind_rows()
+
+ggplot(cor_by_comp, aes(x = var1, y = var2, fill = rho)) +
+  geom_tile() +
+  facet_wrap(~ competition) +
+  coord_equal() +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0) +
+  labs(title = "Correlación (Spearman) segmentada por liga",
+       x = NULL, y = NULL, fill = "p") +
+  theme_minimal(base_size = 11) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+
+
+```
+ 
+ 
+* Las variables `per_90_minutes_npx_g` y `expected_npx_g` muestran correlaciones cercanas a 1 con la variable respuesta y entre sí. Esto advierte sobre un riesgo alto de multicolinealidad.
+
+* Las variables de tiempo de juego (`playing_time_90s`, `starts`, `mp`) están correlacionadas positivamente entre sí, pero su correlación con la producción de goles por 90 minutos es moderada-baja. Esto implica que jugar más no garantiza automáticamente un mejor promedio, pero sí estabiliza la métrica.
+
+* La variable `age` muestra correlaciones bajas con las métricas de rendimiento, sugiriendo que, en esta muestra de élite, la edad no es un determinante lineal fuerte del rendimiento inmediato (posiblemente debido a la mezcla de jóvenes talentos y veteranos consolidados).
+
+
+
+## Outliers Univariados
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+
+df <- datos_limpio
+
+# 1) Tabla de outliers por variable numérica (regla de Tukey 1.5*IQR)
+num_vars <- df %>% select(where(is.numeric)) %>% names()
+
+iqr_bounds <- function(x, k = 1.5) {
+  q1  <- quantile(x, 0.25, na.rm = TRUE)
+  q3  <- quantile(x, 0.75, na.rm = TRUE)
+  iqr <- q3 - q1
+  tibble(lower = q1 - k * iqr,
+         upper = q3 + k * iqr,
+         q1 = q1, q3 = q3, iqr = iqr)
+}
+
+outlier_tbl <- map_dfr(num_vars, function(v) {
+  x <- df[[v]]
+  b <- iqr_bounds(x, 1.5)
+  flag <- x < b$lower | x > b$upper
+  tibble(
+    variable = v,
+    n        = sum(!is.na(x)),
+    outliers = sum(flag, na.rm = TRUE),
+    prop     = outliers / n,
+    q1       = b$q1, q3 = b$q3,
+    lower    = b$lower, upper = b$upper
+  )
+}) %>% arrange(desc(prop))
+
+outlier_tbl
+
+
+# 2) Boxplots de variables ofensivas clave
+vars_key <- intersect(
+  c("per_90_minutes_g_a",
+    "per_90_minutes_npx_g",
+    "per_90_minutes_x_ag",
+    "expected_npx_g",
+    "expected_x_ag",
+    "playing_time_90s"),
+  num_vars
+)
+
+df_long <- df %>%
+  select(all_of(vars_key)) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "valor")
+
+ggplot(df_long, aes(x = variable, y = valor, fill = variable)) +
+  geom_boxplot(outlier.alpha = 0.45) +
+  coord_flip() +
+  labs(title = "Outliers univariados — métricas ofensivas clave",
+       x = NULL, y = NULL) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+
+# 3) Z-scores para la respuesta (ayuda a visualizar casos extremos)
+df %>%
+  mutate(z_ga = as.numeric(scale(per_90_minutes_g_a))) %>%
+  ggplot(aes(x = z_ga)) +
+  geom_histogram(bins = 30, fill = "#5DA5DA", color = "white", alpha = 0.95) +
+  geom_vline(xintercept = c(-3, 3), linetype = "dashed") +
+  labs(title = "Distribución de z-scores — G+A por 90",
+       x = "z-score (G+A/90)", y = "Frecuencia") +
+  theme_minimal(base_size = 13)
+
+# (Opcional) Listado de observaciones outlier para la respuesta
+b_resp <- iqr_bounds(df$per_90_minutes_g_a, 1.5)
+outliers_target <- df %>%
+  mutate(id_row = dplyr::row_number()) %>%
+  filter(per_90_minutes_g_a < b_resp$lower | per_90_minutes_g_a > b_resp$upper) %>%
+  select(id_row, competition, per_90_minutes_g_a,
+         playing_time_90s, per_90_minutes_npx_g, per_90_minutes_x_ag)
+```
+
+
+
+* Se identificaron numerosos casos que superan el bigote superior en variables como `per_90_minutes_g_a` y `per_90_minutes_npx_g`. En este contexto, esto no indica errores de medición, sino la existencia de "talentos generacionales" o jugadores con rachas excepcionales.
+
+* La distribución no es normal; eliminar estos datos sería un error metodológico porque representan la excelencia que se busca analizar. Sin embargo, su presencia distorsiona la media y la desviación estándar.
+
+
+## Outliers bivariados
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+# PARES (x -> y) a revisar con la respuesta
+pares <- list(
+  c("per_90_minutes_npx_g", "per_90_minutes_g_a"),
+  c("per_90_minutes_x_ag",  "per_90_minutes_g_a"),
+  c("playing_time_90s",     "per_90_minutes_g_a")
+)
+
+# Ajuste bivariado 
+fit_biv2 <- function(df, x, y, thr = 3){
+  idx <- which(!is.na(df[[x]]) & !is.na(df[[y]]))   # filas completas para ese par
+  d   <- df[idx, , drop = FALSE]
+  m   <- lm(reformulate(x, y), data = d)
+  rs  <- rstudent(m)
+
+  tibble(
+    .pair = paste(y, "~", x),
+    id_row = idx,                   # índice de la fila en la base original
+    competition = d$competition,
+    .x = d[[x]],
+    .y = d[[y]],
+    .stud = rs,
+    .flag = abs(rs) > thr
+  )
+}
+
+# Ejecuta en los 3 pares
+res_all <- map_dfr(pares, ~ fit_biv2(datos_limpio, .x[1], .x[2]))
+
+# Resumen por par (cuántos atípicos)
+tabla_biv <- res_all %>%
+  group_by(.pair) %>%
+  summarise(n = n(), outliers = sum(.flag), prop = outliers / n) %>%
+  arrange(desc(prop))
+tabla_biv
+
+# Listado de casos atípicos 
+casos_biv <- res_all %>%
+  filter(.flag) %>%
+  select(.pair, id_row, competition,
+         x = .x, y = .y, t_student = .stud)
+casos_biv
+
+# Gráfico helper
+plot_par <- function(df, xlab, ylab, titulo){
+  ggplot(df, aes(.x, .y)) +
+    geom_point(aes(color = .flag), alpha = 0.7) +
+    geom_smooth(method = "lm", se = FALSE, color = "black", linewidth = 0.9) +
+    scale_color_manual(values = c(`TRUE` = "#D62728", `FALSE` = "#1F77B4"),
+                       labels = c("Atípico", "No atípico"), name = NULL) +
+    labs(title = titulo, x = xlab, y = ylab) +
+    theme_minimal(base_size = 13) +
+    theme(legend.position = "top")
+}
+
+# 1) G+A/90 ~ npxG/90
+plot_par(filter(res_all, .pair == "per_90_minutes_g_a ~ per_90_minutes_npx_g"),
+         "npxG por 90", "G+A por 90", "Atípicos bivariados — G+A/90 vs npxG/90")
+
+# 2) G+A/90 ~ xAG/90
+plot_par(filter(res_all, .pair == "per_90_minutes_g_a ~ per_90_minutes_x_ag"),
+         "xAG por 90", "G+A por 90", "Atípicos bivariados — G+A/90 vs xAG/90")
+
+# 3) G+A/90 ~ 90s jugados
+plot_par(filter(res_all, .pair == "per_90_minutes_g_a ~ playing_time_90s"),
+         "90s jugados", "G+A por 90", "Atípicos bivariados — G+A/90 vs 90s jugados")
+
+```
+
+* Se observan jugadores ubicados muy por encima de la recta de regresión. Estos son casos de eficiencia extrema (convierten goles con muy poca probabilidad) o "suerte" insostenible a largo plazo.
+
+* Estos puntos ejercen una fuerza de tracción sobre la línea de regresión clásica (OLS), inclinando la pendiente artificialmente. 
+
+
+
+
+## Outliers Multivariados
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+# 1) Selección de predictores (sin la respuesta) y estandarización
+vars_mhl <- intersect(
+  c("per_90_minutes_npx_g", "per_90_minutes_x_ag",
+    "expected_npx_g", "expected_x_ag",
+    "progression_prg_p", "progression_prg_r",
+    "playing_time_90s", "age"),
+  names(datos_limpio)
+)
+
+X <- datos_limpio %>%
+  select(all_of(vars_mhl)) %>%
+  mutate(across(everything(), as.numeric)) %>%
+  as.matrix()
+
+cc  <- stats::complete.cases(X)            # casos completos en estos predictores
+Xc  <- scale(X[cc, , drop = FALSE])        # estandarización (media 0, sd 1)
+p   <- ncol(Xc)
+
+# 2) Distancias de Mahalanobis clásicas (covarianza muestral)
+S   <- stats::cov(Xc)
+md2 <- stats::mahalanobis(Xc, center = colMeans(Xc), cov = S)
+
+# Umbral chi-cuadrado a alfa = 0.001 
+alpha <- 0.001
+cut   <- stats::qchisq(1 - alpha, df = p)
+flag  <- md2 > cut
+
+# 3) Tabla de distancias (ordenada de mayor a menor)
+tabla_md <- tibble(
+  id_row = which(cc),          # índice en la base original
+  md2    = as.numeric(md2),
+  flag   = flag
+) %>% arrange(desc(md2))
+
+tabla_md
+
+
+# 4) Q-Q plot vs Chi-cuadrado 
+qq_df <- tibble(
+  theo = stats::qchisq(ppoints(length(md2)), df = p),
+  emp  = sort(md2)
+)
+
+ggplot(qq_df, aes(theo, emp)) +
+  geom_point(alpha = 0.7) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  labs(title = "Q–Q plot Mahalanobis² vs Chi-cuadrado",
+       x = expression(chi^2 * " teórico"),
+       y = expression(D[M]^2 * " empírico")) +
+  theme_minimal(base_size = 13)
+
+# 5) Histograma de MD² con línea de corte
+ggplot(tibble(md2 = md2, flag = flag), aes(x = md2)) +
+  geom_histogram(bins = 30, color = "white", fill = "#5DA5DA") +
+  geom_vline(xintercept = cut, linetype = "dashed", color = "#B2182B") +
+  labs(title = bquote("Distribución de " ~ D[M]^2 ~ " (" * .(p) ~ " dim.)"),
+       x = expression(D[M]^2), y = "Frecuencia") +
+  theme_minimal(base_size = 13)
+
+# 6) Proyección PCA para visualizar (PC1–PC2) coloreando atípicos
+pca <- stats::prcomp(Xc, center = FALSE, scale. = FALSE)
+scores <- as_tibble(pca$x[, 1:2, drop = FALSE]) %>%
+  rename(PC1 = 1, PC2 = 2) %>%
+  mutate(flag = flag)
+
+ggplot(scores, aes(PC1, PC2, color = flag)) +
+  geom_point(alpha = 0.75) +
+  scale_color_manual(values = c(`FALSE` = "#1F77B4", `TRUE` = "#D62728"),
+                     labels = c("No atípico", "Atípico"), name = NULL) +
+  labs(title = "Proyección PCA (PC1–PC2) — atípicos multivariados",
+       x = "PC1", y = "PC2") +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "top")
+
+# 7) Listado de observaciones atípicas 
+outliers_mhl <- tabla_md %>%
+  filter(flag) %>%
+  left_join(
+    datos_limpio %>%
+      mutate(id_row = dplyr::row_number()) %>%
+      select(id_row, competition, per_90_minutes_g_a,
+             per_90_minutes_npx_g, per_90_minutes_x_ag,
+             expected_npx_g, expected_x_ag, playing_time_90s, age),
+    by = "id_row"
+  ) %>%
+  arrange(desc(md2))
+
+
+```
+
+* El gráfico Q-Q de las distancias de Mahalanobis al cuadrado ($D_M^2$) frente a los cuantiles de la distribución Chi-cuadrado muestra una desviación clara en la cola superior.
+
+* Un grupo de observaciones se aleja drásticamente de la línea de identidad. Esto indica que existen jugadores con perfiles estadísticos multidimensionales inusuales (combinaciones de variables que son extremadamente raras en la población general, por ejemplo, un jugador con altísima creación de juego pero nula finalización, o viceversa).
+
+
+\newpage
+
+# Construcción de modelos de regresión
+
+## Modelo lineal múltiple base
+
+
+```{r, warning=FALSE, comment=NA, echo=FALSE, results='asis'}
+
+
+# 1. Definición de la fórmula 
+formula_base <- per_90_minutes_g_a ~ 
+                  per_90_minutes_npx_g + 
+                  per_90_minutes_x_ag +
+                  progression_prg_c + 
+                  progression_prg_p + 
+                  progression_prg_r +
+                  competition +          # Factor con 5 niveles
+                  age + 
+                  playing_time_90s + 
+                  playing_time_starts +
+                  playing_time_mp      
+
+# 2. Ajuste del modelo
+modelo_base <- lm(formula_base, data = datos_limpio)
+
+
+# A) Tabla de Coeficientes
+tabla_coefs <- tidy(modelo_base) %>%
+  mutate(
+    # Redondear valores numéricos
+    across(where(is.numeric), ~ round(., 4)),
+    # Formatear P-valor y añadir estrellas de significancia
+    Significancia = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01  ~ "**",
+      p.value < 0.05  ~ "*",
+      TRUE ~ ""
+    ),
+    p.value = ifelse(p.value < 0.001, "< 0.001", as.character(p.value))
+  )
+
+kable(tabla_coefs, caption = "Modelo Base: Estimación de Coeficientes", booktabs = TRUE) %>%
+  kable_styling(latex_options = c("striped", "hold_position"), full_width = FALSE) %>%
+  column_spec(1, bold = TRUE) %>%
+  print()
+
+# B) Tabla de Bondad de Ajuste (Resumen Global)
+tabla_glance <- glance(modelo_base) %>%
+  select(r.squared, adj.r.squared, sigma, statistic, p.value, AIC, BIC) %>%
+  mutate(across(where(is.numeric), ~ round(., 3))) %>%
+  rename(
+    R2 = r.squared,
+    R2_Adj = adj.r.squared,
+    Error_Std = sigma,
+    F_Statistic = statistic
+  )
+
+kable(tabla_glance, caption = "Modelo Base: Estadísticas de Ajuste", booktabs = TRUE) %>%
+  kable_styling(latex_options = c("striped", "hold_position"), full_width = FALSE) %>%
+  print()
+
+```
+
+
+Para la especificación del modelo lineal inicial, se seleccionó un conjunto de 10 variables predictoras fundamentado en el conocimiento del dominio deportivo y en los patrones detectados durante el Análisis Exploratorio de Datos (EDA).
+
+* **`per_90_minutes_npx_g`** y **`per_90_minutes_x_ag`**: Se incorporaron como los determinantes teóricos principales. A diferencia de la variable respuesta ($G+A$) que mide el *resultado* final, estas métricas cuantifican la *probabilidad* y calidad de las acciones generadas. Su inclusión permite evaluar la eficiencia del jugador (si marca por encima o por debajo de lo esperado).
+
+
+* **`progression_prg_c`**, **`progression_prg_p`** y **`progression_prg_r`**: Se incluyeron para caracterizar el estilo de juego y la participación en la fase de construcción. Estas variables distinguen entre jugadores que generan peligro mediante conducción (PrgC), distribución de pases (PrgP) o desmarques de ruptura (PrgR), permitiendo al modelo ajustar por el tipo de rol táctico más allá de la finalización pura.
+
+* **`competition`**: Su inclusión resulta fundamental para controlar el "efecto liga". Permite estimar si existen diferencias estructurales en la facilidad para anotar entre las distintas competiciones (ej. Serie A vs Bundesliga), manteniendo constantes las demás características del jugador.
+
+* **`age`**: Se añadió como variable de control biológico para verificar la existencia de relaciones lineales entre la madurez física/profesional y la productividad por 90 minutos.
+
+* **`playing_time_90s`**, **`playing_time_starts`** y **`playing_time_mp`**: Se consideraron tres métricas de tiempo complementarias para ajustar por el **rol en la plantilla**.
+
+    * La interacción implícita entre estas variables permite al modelo diferenciar entre jugadores titulares regulares y jugadores de rotación o "revulsivos" (quienes suelen presentar un alto número de partidos jugados, `mp`, pero bajos minutos acumulados, `90s`). 
+
+Ecuación del Modelo:
+
+$$
+\begin{aligned}
+\hat{Y}_{G+A} = & \beta_0 + \beta_1(\text{npxG}) + \beta_2(\text{xAG}) + \beta_3(\text{PrgC}) + \beta_4(\text{PrgP}) + \beta_5(\text{PrgR}) \\
+& + \beta_6(\text{Age}) + \beta_7(\text{Min}_{90s}) + \beta_8(\text{Starts}) + \beta_9(\text{Matches}) \\
+& + \beta_{10}I_{\text{Premier}} + \beta_{11}I_{\text{LaLiga}} + \beta_{12}I_{\text{Ligue1}} + \beta_{13}I_{\text{SerieA}}
+\end{aligned}
+$$
+
+**Donde:**
+
+* $\hat{Y}_{G+A}$: Producción predicha de Goles + Asistencias por 90 min.
+
+* $I_{Liga}$: Variables indicadoras (Dummy) que toman valor 1 si el jugador pertenece a esa liga y 0 en caso contrario. La Bundesliga actúa como categoría de referencia .
+
+
+* El modelo base presentó un $R^2_{adj} = 0.135$, lo que indica que apenas explica el 13.5% de la variabilidad del rendimiento ofensivo.
+
+* Solo las variables de calidad de oportunidades (`npxG` y `xAG`) resultaron altamente significativas ($p < 0.001$).
+
+* Variables como `Age` (Edad), métricas de progresión (`PrgC`, `PrgP`) y `Starts` no mostraron significancia estadística, sugiriendo que añaden complejidad innecesaria al modelo sin aportar capacidad predictiva.
+
+
+## Aplicación de métodos de selección de variables
+
+
+```{r, warning=FALSE, comment=NA, echo=FALSE, results='asis'}
+
+
+get_press <- function(model) {
+  pr <- residuals(model) / (1 - hatvalues(model))
+  sum(pr^2)
+}
+
+get_mallows_cp <- function(sub_model, full_model) {
+  rss_sub <- deviance(sub_model)
+  mse_full <- (summary(full_model)$sigma)^2
+  p <- length(coef(sub_model))
+  n <- nobs(sub_model)
+  cp <- (rss_sub / mse_full) - n + 2 * p
+  return(cp)
+}
+
+
+modelo_nulo <- lm(per_90_minutes_g_a ~ 1, data = datos_limpio)
+
+# Selección Backward
+modelo_back <- step(modelo_base, direction = "backward", trace = 0)
+
+# Selección Forward
+modelo_fwd <- step(modelo_nulo, 
+                   scope = list(lower = modelo_nulo, upper = formula(modelo_base)), 
+                   direction = "forward", trace = 0)
+
+# Selección Stepwise (Both)
+modelo_step <- step(modelo_base, direction = "both", trace = 0)
+
+# 3. Comparación de Modelos
+
+tabla_comparativa <- data.frame(
+  Modelo = c("Base (Completo)", "Backward", "Forward", "Stepwise"),
+  R2_Adj = c(summary(modelo_base)$adj.r.squared, 
+             summary(modelo_back)$adj.r.squared, 
+             summary(modelo_fwd)$adj.r.squared, 
+             summary(modelo_step)$adj.r.squared),
+  AIC = c(AIC(modelo_base), AIC(modelo_back), AIC(modelo_fwd), AIC(modelo_step)),
+  BIC = c(BIC(modelo_base), BIC(modelo_back), BIC(modelo_fwd), BIC(modelo_step)),
+  Cp_Mallows = c(get_mallows_cp(modelo_base, modelo_base),
+                 get_mallows_cp(modelo_back, modelo_base), 
+                 get_mallows_cp(modelo_fwd, modelo_base), 
+                 get_mallows_cp(modelo_step, modelo_base)),
+  PRESS = c(get_press(modelo_base), 
+            get_press(modelo_back), 
+            get_press(modelo_fwd), 
+            get_press(modelo_step)),
+  Num_Vars = c(length(coef(modelo_base))-1, 
+               length(coef(modelo_back))-1, 
+               length(coef(modelo_fwd))-1, 
+               length(coef(modelo_step))-1)
+)
+
+# Mostrar Tabla Comparativa
+kable(tabla_comparativa[order(tabla_comparativa$AIC), ], 
+      digits = 3, 
+      caption = "Comparación de Modelos: AIC, BIC, Cp y PRESS") %>%
+  kable_styling(latex_options = c("striped", "hold_position"))
+
+
+# Tabla A: Coeficientes
+tidy(modelo_step) %>%
+  mutate(
+    across(where(is.numeric), ~ round(., 4)),
+    Significancia = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01  ~ "**",
+      p.value < 0.05  ~ "*",
+      TRUE ~ ""
+    ),
+    p.value = ifelse(p.value < 0.001, "< 0.001", as.character(p.value))
+  ) %>%
+  kable(caption = "Resumen del Modelo Stepwise (Coeficientes)", booktabs = TRUE) %>%
+  kable_styling(latex_options = c("striped", "hold_position"), full_width = FALSE) %>%
+  column_spec(1, bold = TRUE) %>%
+  print()
+
+# Tabla B: Bondad de Ajuste Global
+glance(modelo_step) %>%
+  select(r.squared, adj.r.squared, sigma, statistic, p.value, AIC, BIC) %>%
+  mutate(across(where(is.numeric), ~ round(., 3))) %>%
+  rename(R2 = r.squared, R2_Adj = adj.r.squared, Error_Std = sigma, F_Stat = statistic) %>%
+  kable(caption = "Estadísticas Globales del Modelo Stepwise", booktabs = TRUE) %>%
+  kable_styling(latex_options = c("striped", "hold_position"), full_width = FALSE) %>%
+  print()
+
+```
+
+
+* La tabla comparativa muestra que el modelo **Stepwise** redujo el AIC de 1308.6 (Base) a **1300.06**, eliminando 5 variables redundantes y elevando levemente el $R^2_{adj}$ a **0.140**. Se selecciona este modelo por ser el más parsimonioso y eficiente.
+
+
+Ecuación del Modelo:
+
+$$
+\begin{aligned}
+\hat{Y}_{Step} = & \ 0.03 + 0.83(\text{npxG}) + 0.59(\text{xAG}) \\
+& + 0.01(\text{Min}_{90s}) - 0.006(\text{Matches}) \\
+& + 0.07I_{\text{Premier}} + 0.02I_{\text{LaLiga}} + 0.03I_{\text{Ligue1}} + \mathbf{0.17}I_{\text{SerieA}}
+\end{aligned}
+$$
+
+* **Calidad (npxG):** El coeficiente $0.83$ implica que, bajo estimación OLS, un jugador convierte aproximadamente 0.83 goles reales por cada gol esperado generado.
+
+* **Efecto Serie A:** El modelo Stepwise sugiere que jugar en la Serie A aporta $+0.17$ goles/asistencias extra en comparación con la Bundesliga, manteniendo todo lo demás constante. 
+
+* **Tiempo de Juego:** Se mantuvieron `Min_90s` y `Matches` debido a que su combinación ajusta la eficiencia del jugador.
+
+
+
+
+## Ajuste modelos penalizados
+
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+# 1. Preparar datos
+
+X_completa <- model.matrix(formula_base, data = datos_limpio)[, -1]
+y_vector   <- datos_limpio$per_90_minutes_g_a
+
+set.seed(999) # Semilla para reproducibilidad
+
+# 2. Ajustar Modelos (Ridge alpha=0, Lasso alpha=1)
+
+cv_ridge <- cv.glmnet(X_completa, y_vector, alpha = 0, nfolds = 10)
+cv_lasso <- cv.glmnet(X_completa, y_vector, alpha = 1, nfolds = 10)
+
+# 3. Gráficos de diagnóstico 
+
+par(mfrow = c(1, 2))
+plot(cv_ridge, main = "Ridge: Error vs Lambda")
+plot(cv_lasso, main = "Lasso: Error vs Lambda")
+par(mfrow = c(1, 1))
+
+# 4. Comparación de Coeficientes 
+
+coefs_lasso <- coef(cv_lasso, s = "lambda.min")
+
+# Mostramos solo los que NO son cero (las variables que Lasso "salvó")
+print("Variables seleccionadas por LASSO (diferentes de cero):")
+print(coefs_lasso[which(coefs_lasso != 0), , drop = FALSE])
+
+# 5. Tabla de Error Cuadrático Medio (MSE)
+
+# Predicciones
+pred_step <- predict(modelo_step, datos_limpio)
+pred_ridge <- predict(cv_ridge, newx = X_completa, s = "lambda.min")
+pred_lasso <- predict(cv_lasso, newx = X_completa, s = "lambda.min")
+
+# Calcular MSE
+mse_step  <- mean((datos_limpio$per_90_minutes_g_a - pred_step)^2)
+mse_ridge <- mean((datos_limpio$per_90_minutes_g_a - pred_ridge)^2)
+mse_lasso <- mean((datos_limpio$per_90_minutes_g_a - pred_lasso)^2)
+
+data.frame(
+  Modelo = c("Stepwise", "Lasso", "Ridge"),
+  MSE_Entrenamiento = c(mse_step, mse_lasso, mse_ridge),
+  Variables_Seleccionadas = c(length(coef(modelo_step))-1, 
+                              sum(coefs_lasso != 0) - 1, # Restamos intercepto
+                              "Todas (13)")
+)
+
+```
+
+
+*  **Ridge ($L_2$):** Mantuvo las 13 variables originales contrayendo sus coeficientes. Obtuvo el peor MSE (0.337), confirmando que las variables eliminadas por el Stepwise eran efectivamente irrelevantes y solo añadían varianza.
+
+*  **LASSO ($L_1$):** Seleccionó un subconjunto de 6 variables, coincidiendo en gran medida con el Stepwise (mantuvo `npxG`, `xAG` y `Serie A`). Su MSE (0.330) fue muy competitivo.
+
+El modelo **Stepwise** obtuvo el menor Error Cuadrático Medio ($MSE = 0.323$) en el conjunto de entrenamiento. Dado que LASSO validó la estructura reducida y Ridge tuvo peor desempeño, se confirma la elección de las variables del modelo Stepwise.
+
+
+## Modificación del modelo
+
+```{r, warning=FALSE, comment=NA, echo=FALSE, results='asis'}
+
+
+modelo_robusto <- rlm(formula(modelo_step), data = datos_limpio, psi = psi.huber)
+
+# 1. Creación del dataframe
+comparacion_coefs <- data.frame(
+  Variable = names(coef(modelo_step)),
+  Coef_Original_OLS = round(coef(modelo_step), 4),
+  Coef_Robusto_RLM = round(coef(modelo_robusto), 4),
+  Diferencia_Perc = round((coef(modelo_robusto) - coef(modelo_step))/coef(modelo_step) * 100, 1)
+)
+
+# 2. Visualización Corregida
+comparacion_coefs %>%
+ 
+  rename(
+    "Variable" = Variable,
+    "Coef. OLS (Stepwise)" = Coef_Original_OLS,
+    "Coef. Robusto (RLM)" = Coef_Robusto_RLM,
+    "Diff (%)" = Diferencia_Perc
+  ) %>%
+  
+  kable(caption = "Comparación de Coeficientes: Modelo Clásico vs Robusto", 
+        booktabs = TRUE, 
+        align = "lrrr",
+        row.names = FALSE) %>% 
+  
+  kable_styling(latex_options = c("striped", "hold_position"), 
+                full_width = FALSE, 
+                font_size = 9) %>% 
+  
+  column_spec(1, bold = TRUE, width = "6cm") %>%
+ 
+  column_spec(2:4, width = "2.5cm")
+
+
+peso_robusto <- modelo_robusto$w
+
+r2_robusto <- sum((fitted(modelo_robusto) - mean(datos_limpio$per_90_minutes_g_a))^2 * peso_robusto) /
+
+              sum((datos_limpio$per_90_minutes_g_a - mean(datos_limpio$per_90_minutes_g_a))^2 * peso_robusto)
+
+
+
+cat("Pseudo R2 del Modelo Robusto:", round(r2_robusto, 3))
+
+
+
+tidy(modelo_robusto) %>%
+  mutate(across(where(is.numeric), ~ round(., 4))) %>%
+  rename(
+    Termino = term,
+    Estimacion = estimate,   # "Value" en summary original
+    Error_Std = std.error,   # "Std. Error"
+    Valor_t = statistic      # "t value"
+  ) %>%
+  kable(caption = "Modelo Robusto: Coeficientes Estimados", booktabs = TRUE) %>%
+  kable_styling(latex_options = c("striped", "hold_position"), full_width = FALSE) %>%
+  column_spec(1, bold = TRUE) %>%
+  print()
+
+# 2. Resumen de Ajuste (Residual Standard Error)
+
+
+sigma_val <- summary(modelo_robusto)$sigma
+df_val <- summary(modelo_robusto)$df[2]
+
+tabla_ajuste_rob <- data.frame(
+  Metrica = c("Residual Standard Error", "Degrees of Freedom"),
+  Valor = c(round(sigma_val, 4), df_val)
+)
+
+kable(tabla_ajuste_rob, caption = "Modelo Robusto: Estadísticas de Ajuste", booktabs = TRUE) %>%
+  kable_styling(latex_options = c("striped", "hold_position"), full_width = FALSE) %>%
+  column_spec(1, bold = TRUE) %>%
+  print()
+
+```
+
+Debido a la presencia de outliers severos detectados en el EDA y diagnósticos, se re-estimó la ecuación del modelo Stepwise utilizando el método robusto de Huber. 
+
+Ecuación del Modelo Robusto:
+
+$$
+\begin{aligned}
+\hat{Y}_{Rob} = & \ -0.05 + \mathbf{0.96}(\text{npxG}) + \mathbf{0.64}(\text{xAG}) \\
+& + 0.01(\text{Min}_{90s}) - 0.002(\text{Matches}) \\
+& + 0.02I_{\text{Premier}} - 0.004I_{\text{LaLiga}} + 0.0006I_{\text{Ligue1}} + \mathbf{0.02}I_{\text{SerieA}}
+\end{aligned}
+$$
+
+
+*  **Bondad de Ajuste (Pseudo $R^2$):** El modelo alcanzó un **0.591 (59.1%)**, cuadruplicando la capacidad explicativa respecto al OLS (14%). Esto demuestra que la relación entre métricas y goles es muy fuerte para la mayoría de los jugadores, una vez se controla el efecto distorsionador de los casos atípicos.
+
+*  **Corrección de `npxG`:** El coeficiente subió de $0.83$ a **$0.96$**. Esto indica que aumentó la relación entre un gol esperado y un gol real.
+
+*  **Desaparición del Efecto Liga:** Los coeficientes de las ligas (incluida la Serie A, que bajó de $0.17$ a $0.02$) se volvieron prácticamente cero y estadísticamente no significativos.
+    
+  * **Conclusión:** No existe una ventaja competitiva por jugar en una liga específica. El "efecto Serie A" observado en el modelo stepwise era un artefacto provocado por unos pocos goleadores excepcionales de esa liga, no una tendencia general.
+
+
+## Observaciones influyentes
+
+
+```{r, fig.width=10, fig.height=8, echo=TRUE, warning=FALSE, comment=NA, echo=FALSE}
+
+h_rob <- hatvalues(modelo_robusto) 
+scale_rob <- modelo_robusto$s
+resid_rob <- residuals(modelo_robusto)
+std_resid_rob <- resid_rob / scale_rob
+
+p <- length(coef(modelo_robusto))
+n <- nobs(modelo_robusto)
+
+# 1. Leverage 
+h_cut <- 2 * p / n
+df_lev <- tibble(id = as.numeric(names(h_rob)), val = h_rob) %>%
+  arrange(desc(val)) %>%
+  mutate(rank = row_number(),
+         is_high = val > h_cut,
+         color = if_else(is_high, "#E67E22", "#BDC3C7"),
+         # Etiquetamos top 5 O los que superen el corte 
+         label = if_else(rank <= 5 & is_high, as.character(id), ""))
+
+p1 <- ggplot(df_lev, aes(rank, val)) +
+  geom_segment(aes(xend = rank, y = 0, yend = val, color = color), alpha=0.6) +
+  geom_point(aes(color = color), size = 2) +
+  
+  geom_text_repel(aes(label = label), size = 3, min.segment.length = 0, box.padding = 0.3) +
+  geom_hline(yintercept = h_cut, linetype = "dashed", color = "gray30") +
+  scale_color_identity() +
+  labs(title = "A. Leverage (Hat Values)", y = "Hat Value", x = "Ranking") +
+  theme_minimal(base_size = 11) +
+  theme(plot.title = element_text(face = "bold"))
+
+# --- 2. Residuos Robustos ---
+res_cut <- 2.5
+df_res <- tibble(id = as.numeric(names(std_resid_rob)), val = abs(std_resid_rob)) %>%
+  arrange(desc(val)) %>%
+  mutate(rank = row_number(),
+         is_high = val > res_cut,
+         color = if_else(is_high, "#C0392B", "#BDC3C7"),
+         label = if_else(rank <= 5, as.character(id), ""))
+
+p2 <- ggplot(df_res, aes(rank, val)) +
+  geom_segment(aes(xend = rank, y = 0, yend = val, color = color), alpha=0.6) +
+  geom_point(aes(color = color), size = 2) +
+  geom_text_repel(aes(label = label), size = 3, min.segment.length = 0, box.padding = 0.3) +
+  geom_hline(yintercept = res_cut, linetype = "dashed", color = "gray30") +
+  scale_color_identity() +
+  labs(title = "B. Residuos Estandarizados", y = "|Std. Resid|", x = "Ranking") +
+  theme_minimal(base_size = 11) +
+  theme(plot.title = element_text(face = "bold"))
+
+# --- 3. Distancia de Cook Robusta ---
+cook_rob <- (std_resid_rob^2 * h_rob) / (p * (1 - h_rob)^2)
+cook_cut_rob <- 4 / n
+df_cook <- tibble(id = as.numeric(names(cook_rob)), val = cook_rob) %>%
+  arrange(desc(val)) %>%
+  mutate(rank = row_number(),
+         is_high = val > cook_cut_rob,
+         color = if_else(is_high, "#8E44AD", "#BDC3C7"),
+         label = if_else(rank <= 5, as.character(id), ""))
+
+p3 <- ggplot(df_cook, aes(rank, val)) +
+  geom_segment(aes(xend = rank, y = 0, yend = val, color = color), alpha=0.6) +
+  geom_point(aes(color = color), size = 2) +
+  geom_text_repel(aes(label = label), size = 3, min.segment.length = 0, box.padding = 0.3) +
+  geom_hline(yintercept = cook_cut_rob, linetype = "dashed", color = "gray30") +
+  scale_color_identity() +
+  labs(title = "C. Distancia de Cook Robusta (Influencia Total)", 
+       y = "Cook's D", x = "Ranking") +
+  theme_minimal(base_size = 11) +
+  theme(plot.title = element_text(face = "bold"))
+
+
+diseno_final <- (p1 | p2) / p3
+
+# Renderizar con título global
+diseno_final + 
+  plot_annotation(
+    title = "Diagnóstico de Influencia: Modelo Robusto",
+    subtitle = "Identificación de Outliers en X (Leverage), en Y (Residuos) e Influencia Conjunta (Cook)",
+    theme = theme(plot.title = element_text(size = 14, face = "bold"))
+  )
+```
+
+En esta parte, se pedía utilizar las cuatro métricas clásicas de diagnóstico (DFFITS, DFBETAS, COVRATIO y Distancia de Cook estándar). Sin embargo, al optar por un modelo de regresión robusta , estas métricas pierden su validez técnica por las siguientes razones:
+
+* Las fórmulas de DFFITS y COVRATIO dependen de la suma de cuadrados de los residuos y de la matriz de proyección estándar. En un modelo robusto, estas cantidades se ven alteradas por los ponderadores iterativos, lo que hace que los umbrales de corte tradicionales (ej. $2\sqrt{p/n}$) sean inaplicables.
+
+* El modelo robusto está diseñado para ignorar o bajar el peso a los datos atípicos automáticamente. Si calculamos "cuánto cambia el modelo al quitar el dato $i$" (la lógica del DFFITS), el cambio será mínimo porque el modelo *ya lo había descontado* mediante los pesos de Huber. Esto llevaría a la falsa conclusión de que no hay datos influyentes.
+
+Por lo tanto, se sustituyeron esas métricas por un enfoque de descomposición robusta en tres componentes: Leverage Robusto (Atipicidad en X), Residuos Robustos (Atipicidad en Y) y Distancia de Cook Robusta (Influencia Total).
+
+Leverage Robusto:
+
+Este gráfico identifica a los jugadores con **perfiles estadísticos extremos** en las variables predictoras ($X$), independientemente de cuántos goles marcaron.
+
+* Se observa que la observación **#708** tiene un *leverage* extremadamente alto (cercano a 0.15), destacándose sobre el resto.
+
+* Este jugador tiene una combinación de minutos jugados, xG generado y edad que es muy poco común en la base de datos (posiblemente un jugador con muy pocos minutos pero métricas de generación altísimas). Los puntos **#240** y **#590** también muestran un apalancamiento significativo.
+
+Residuos Robustos Estandarizados:
+
+Este gráfico identifica a los outliers verticales: jugadores cuya producción de goles ($Y$) fue drásticamente distinta a lo predicho por el modelo.
+
+* La observación **#125** es un caso extremo monumental, con un residuo estandarizado superior a 60 desviaciones.
+
+* Este jugador anotó una cantidad de goles/asistencias absurdamente superior a lo que su xG sugería. Es un caso de "sobre-rendimiento" masivo. Las observaciones **#185** y **#682** también presentan desviaciones severas. Curiosamente, el punto **#708** también aparece aquí con un residuo alto, lo que es una combinación peligrosa.
+
+Distancia de Cook Robusta: 
+
+Este gráfico sintetiza los dos anteriores para revelar quién tiene el mayor potencial para "romper" o sesgar el modelo.
+
+* La observación **#708** domina completamente el gráfico de influencia.
+
+* Aunque el jugador **#125** tiene el residuo más grande (Grafico B), el jugador **#708** es más influyente estructuralmente porque combina un error alto con un alto apalancamiento. 
+
+*  El hecho de que estas barras sean altas confirma que el uso de la Regresión Robusta fue exitoso: el algoritmo detectó esta influencia desmedida (especialmente de #708 y #571) y ajustó los coeficientes protegiéndose de ellos (asignándoles pesos bajos, como se vio en el análisis anterior).
+
+\newpage
+
+# Verificación de supuestos del modelo lineal
+
+## Evaluación de supuestos
+
+```{r, warning=FALSE, comment=NA, echo=FALSE}
+
+# Aseguramos tener los residuos y predichos disponibles
+res_rob <- residuals(modelo_robusto)
+pred_rob <- fitted(modelo_robusto)
+
+
+# 1. Validación Gráfica
+g_linealidad <- ggplot(data.frame(Pred = pred_rob, Res = res_rob), aes(x = Pred, y = Res)) +
+  geom_point(alpha = 0.5, color = "#2c3e50") +
+  geom_smooth(method = "loess", color = "red", se = FALSE) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(title = "Verificación de Linealidad",
+       x = "Valores Predichos", y = "Residuos Robustos") +
+  theme_minimal()
+
+print(g_linealidad)
+
+# 2. Validación Numérica: Test RESET Manual 
+# Creamos datos auxiliares y agregamos el cuadrado de los predichos
+datos_aux <- datos_limpio
+datos_aux$pred_sq <- pred_rob^2 
+
+# Ajustamos el modelo auxiliar robusto
+modelo_reset_rob <- rlm(update(formula(modelo_robusto), . ~ . + pred_sq), 
+                        data = datos_aux, psi = psi.huber)
+
+# Extraemos el resumen para ver si 'pred_sq' es significativo
+resumen_reset <- summary(modelo_reset_rob)
+coefs_reset <- coef(resumen_reset)
+
+# Buscamos la fila de 'pred_sq'
+fila_sq <- grep("pred_sq", rownames(coefs_reset))
+t_value_sq <- coefs_reset[fila_sq, "t value"]
+
+# Calculamos p-valor (aproximación normal para modelos robustos)
+p_val_reset <- 2 * (1 - pnorm(abs(t_value_sq)))
+
+cat("Estadístico t:", round(t_value_sq, 4), "\n")
+cat("P-valor:", format.pval(p_val_reset, digits = 4), "\n")
+
+
+# 5.b) SUPUESTO 2: INDEPENDENCIA DE LOS ERRORES
+
+print(durbinWatsonTest(modelo_robusto))
+
+
+# Extraer matriz X (sin intercepto)
+X_matrix <- model.matrix(modelo_robusto)[, -1]
+
+# Calcular matriz de correlación de Spearman
+cor_spearman <- cor(X_matrix, method = "spearman")
+
+# Calcular VIF (Diagonal de la inversa)
+vif_robusto <- diag(solve(cor_spearman))
+
+print("--- RESULTADO VIF ROBUSTO (Vía Spearman) ---")
+print(vif_robusto)
+
+# Visualización
+barplot(vif_robusto, main = "VIF Robusto (Spearman)", 
+        horiz = TRUE, col = "#3498db", las = 1, 
+        xlim = c(0, max(vif_robusto) + 2))
+abline(v = 10, col = "red", lty = 2) 
+
+
+skew_val <- skewness(res_rob)
+
+g_simetria <- ggplot(data.frame(Res = res_rob), aes(x = Res)) +
+  geom_histogram(aes(y = ..density..), bins = 35, fill = "#2c3e50", alpha = 0.6) +
+  geom_density(color = "red", size = 1, aes(linetype = "Densidad Real")) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  labs(title = paste("Simetría de Residuos (Skewness =", round(skew_val, 3), ")"),
+       x = "Residuos Robustos", y = "Densidad") +
+  theme_minimal()
+
+print(g_simetria)
+cat("Coeficiente de Asimetría (Skewness):", skew_val, "\n")
+```
+
+
+
+### A. Supuesto de Linealidad 
+
+* **Prueba:** Test de Wald sobre el término cuadrático
+
+* **Hipótesis:**
+
+    * $H_0: \beta_{sq} = 0$: El término cuadrático de los valores predichos no es significativo. El modelo lineal está **bien especificado**.
+    
+    * $H_1: \beta_{sq} \neq 0$: El término cuadrático es significativo. El modelo está **mal especificado** (falta no-linealidad).
+
+La prueba de especificación arrojó un estadístico $t = -14.88$ con un $p\text{-valor} < 2.2e-16$, por lo que se rechaza la hipótesis nula de linealidad estricta.
+
+
+
+
+### B. Supuesto de Independencia 
+
+Se verifica que los residuos no presenten correlación serial, lo cual es crítico para la validez de los errores estándar.
+
+* **Prueba:** Test de Durbin-Watson.
+
+* **Hipótesis:**
+    * $H_0: \rho = 0$: No existe autocorrelación de primer orden entre los residuos.
+    * $H_1: \rho \neq 0$: Existe autocorrelación positiva o negativa.
+
+El estadístico de Durbin-Watson obtenido fue de **1.987**, un valor prácticamente igual al ideal teórico de 2. El $p\text{-valor} = 0.696$ no permite rechazar la hipótesis nula de independencia. por tanto, no existe evidencia de autocorrelación de primer orden en los residuos que sesgue los errores estándar de los coeficientes.
+
+### C. Supuesto de No Multicolinealidad
+
+Se evalúa el grado de dependencia lineal entre las variables predictoras. A diferencia de los anteriores, este no es un contraste de hipótesis probabilístico, sino un diagnóstico estructural de la matriz de diseño $X$.
+
+* **Métrica:** Factor de Inflación de Varianza (VIF), calculado mediante correlación robusta de Spearman.
+
+El cálculo del Factor de Inflación de Varianza, basado en la matriz de correlación robusta de Spearman, reveló niveles de colinealidad bajos (VIF < 2) para la mayoría de los predictores, excepto para las variables de control de tiempo: `playing_time_90s` y `playing_time_mp`, que presentaron valores cercanos al umbral crítico de 10.
+
+
+### D. Supuesto de Simetría 
+
+  * $H_0$ : $Skewness \approx 0$ (Distribución Simétrica).
+  * $H_1$ (: $|Skewness| \gg 0$ (Distribución Sesgada).
+
+El análisis de la distribución de los residuos robustos reveló una asimetría positiva considerable, con un coeficiente de *Skewness* de **10.66**.
+
+Por lo general, estos hallazgos sugerirían la aplicación de transformaciones para normalizar la variable respuesta. Pero en este contexto, se decide no realizarlas y quedarse con el modelo robusto original.
+
+Esta decisión se fundamenta en los siguientes tres argumentos:
+
+### Naturaleza del dato
+
+La asimetría detectada no corresponde a un error de medición ni a un "ruido" que deba ser eliminado, sino que refleja la naturaleza intrínseca del talento en el deporte de alto rendimiento. La distribución de goles y asistencias sigue un comportamiento de "cola larga", donde una pequeña élite de jugadores produce rendimientos exponencialmente superiores al promedio.
+
+Por tanto, aplicar una transformación logarítmica "comprimiría" artificialmente el rendimiento de estos jugadores excepcionales, forzando a los datos a ajustarse a una distribución normal que no representa la realidad del fenómeno estudiado. El modelo debe adaptarse a la realidad del fútbol, no al revés.
+
+### Suficiencia Mecánica del Estimador Robusto
+
+La elección del Modelo de Regresión Robusta (RLM) con estimador-M de Huber tuvo como propósito específico gestionar la influencia de estas observaciones extremas.
+
+* El análisis de los pesos de Huber confirmó que el algoritmo identificó y penalizó eficazmente a las observaciones atípicas, asignándoles pesos cercanos a cero. Por lo tanto, el modelo ya posee la resistencia necesaria ante la asimetría de las colas, haciendo redundante una transformación adicional que solo complicaría la estructura del error sin aportar robustez real.
+
+En el contexto de la analítica deportiva aplicada a la toma de decisiones (scouting y gestión de plantillas), la interpretabilidad directa de los coeficientes es prioritaria.
+
+*  El modelo original permite interpretaciones lineales directas y accionables, por el contrario, un modelo transformado entregaría coeficientes interpretables como elasticidades o cambios porcentuales, lo cual dificulta la comunicación de hallazgos a los cuerpos técnicos y directivos y oscurece la magnitud real del rendimiento en el campo.
+
+
+
+\newpage
+
+# Conclusiones, Recomendaciones y Limitaciones
+
+* **La Eficiencia es Universal:** Se determinó que la relación entre la calidad de las ocasiones generadas (`npxG`) y los goles reales es prácticamente de 1 a 1 ($\beta \approx 0.96$) para el jugador profesional promedio. Esto implica que la "falta de puntería" o la "buena racha" son fenómenos transitorios; a largo plazo, la producción de goles converge casi exactamente a lo que dicta la probabilidad de las ocasiones.
+
+* **Inexistencia de Barreras por Liga:** Al controlar por la calidad del jugador y eliminar el sesgo de los valores atípicos, se concluye que **no existen diferencias estructurales significativas** en la dificultad para anotar entre las 5 grandes ligas europeas. El rendimiento ofensivo es transferible: un delantero que genera 0.5 xG/90 en la Serie A tiene la misma proyección de goles que si los generara en la Premier League.
+
+* **El Rol del "Outlier":** El fracaso del modelo lineal clásico (OLS) y el éxito del modelo Robusto demostraron que el mercado de jugadores no es homogéneo. Existe una "clase élite" (identificada por el modelo como observaciones con peso bajo) que opera bajo reglas de eficiencia distintas, rompiendo las proyecciones lineales estándar.
+
+### Recomendaciones Estratégicas
+
+* **Priorizar el xG sobre el Gol en Fichajes:** Dado que el coeficiente de `npxG` es el predictor más fuerte y estable, se recomienda fichar jugadores que presenten métricas altas de generación de ocasiones, incluso si su cifra actual de goles es baja. El modelo predice que estos jugadores están "sub-rendiminedo" temporalmente y su producción real aumentará, ofreciendo una oportunidad de mercado (jugadores subvalorados).
+
+* **Estandarización de Métricas Inter-Ligas:** No se deben aplicar "descuentos" o "primas" automáticas a los jugadores por provenir de una liga específica (ej. "los goles en Italia valen menos"). La evaluación debe centrarse puramente en las métricas subyacentes del jugador (`xG`, `xAG` y Progresión), ya que el contexto de la liga mostró un impacto nulo en el modelo final.
+
+* **Gestión Diferenciada de Talentos:** Para la evaluación salarial o de renovación, se debe distinguir si el jugador pertenece al grupo que se ajusta al modelo (95% de la plantilla) o si es un "Outlier". A los jugadores "normales" se les debe exigir rendimiento acorde a su xG. A los "Outliers" (que superan consistentemente al modelo) se les debe valorar por su capacidad única de romper la probabilidad estadística.
+
+### Limitaciones del Análisis
+
+* **Subestimación de la Élite:** Debido a la naturaleza del estimador robusto (que atenúa el peso de los extremos), el modelo es excelente para predecir el rendimiento de la gran mayoría de los jugadores, pero tiende a ser conservador con los "Super-Cracks". El modelo podría predecir menos goles de los que realmente anotan jugadores como Harry Kane o Erling Haaland.
+
+* **Ausencia de Variables Tácticas:** El modelo explica el 59% de la varianza (Pseudo $R^2$). El 41% restante podría atribuirse a variables no incluidas en este dataset, como el estilo de juego del equipo (posesión vs. contragolpe), la calidad de los compañeros que asisten, o factores psicológicos.
+
+* **Violación de Supuestos Formales:** Aunque se validó la utilidad práctica del modelo, persisten violaciones estadísticas en la linealidad estricta y la simetría de los residuos en las colas de la distribución. Esto implica que las predicciones puntuales extremas deben tomarse con cautela y complementarse con análisis cualitativo.
+
